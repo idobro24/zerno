@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Зерно</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Карманная фотолаборатория: 15 плёночных пресетов и ручная настройка. Снимки обрабатываются на телефоне и никуда не загружаются.">
+<meta name="theme-color" content="#17110d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Зерно">
+<meta property="og:title" content="Зерно: карманная фотолаборатория">
+<meta property="og:description" content="15 плёночных пресетов. Снимки остаются на телефоне.">
+<meta property="og:image" content="https://idobro24.github.io/zerno/icon-512.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<input type="file" id="file" accept="image/*,.heic,.heif" hidden>
+<section id="hello">
+  <div class="gate"><i></i><i></i><i></i><i></i>
+    <img src="mark.svg" alt="" width="112" height="112">
+    <h1>Зерно</h1>
+    <p>Карманная фотолаборатория</p>
+  </div>
+  <div class="enter">
+    <button class="main" data-open>Выбрать фото</button>
+    <button class="line" id="install" hidden>Установить на телефон</button>
+    <p id="how" hidden></p>
+    <p class="quiet">Снимок обрабатывается на твоём устройстве и никуда не загружается. Оригинал не меняется.</p>
+    <p class="by">Created by Irina Dobroslavskaya</p>
+  </div>
+</section>
+<section id="lab" hidden>
+  <header>
+    <button class="ic" data-open aria-label="Выбрать другое фото"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4 17l5-4 3.5 2.5L16 12l4.5 4"/></svg></button>
+    <button class="ic" id="undo" aria-label="Отменить"><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4.5 9H14a5 5 0 010 10H9"/></svg></button>
+    <button class="ic" id="redo" aria-label="Вернуть"><svg viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M19.5 9H10a5 5 0 000 10h5"/></svg></button>
+    <button class="txt" id="reset">Сбросить</button>
+    <button class="main" id="save">Сохранить</button>
+  </header>
+  <div id="stage"><div id="frame"><canvas id="before" aria-hidden="true"></canvas><canvas id="view" role="img" aria-label="Снимок с обработкой"></canvas><div id="cut" hidden><b></b></div><span id="tag" hidden>До</span></div></div>
+  <div id="panel">
+    <div class="bar"><div class="tabs" role="tablist"><button role="tab" id="t0" aria-controls="p0" aria-selected="true">Пресеты</button><button role="tab" id="t1" aria-controls="p1" aria-selected="false">Настройка</button></div><button id="cmp" aria-pressed="false">До и после</button></div>
+    <div id="p0" role="tabpanel" aria-labelledby="t0"><div id="amount"></div><div id="strip"></div></div>
+    <div id="p1" role="tabpanel" aria-labelledby="t1" hidden><div id="adj"></div></div>
+  </div>
+</section>
+<div id="sheet" hidden><div role="dialog" aria-modal="true" aria-labelledby="sh"></div></div>
+<div id="busy" hidden role="status"><div><p></p><i><b></b></i></div></div>
+<script src="presets.js?v=1"></script>
+<script src="engine.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
