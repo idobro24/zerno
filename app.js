@@ -1,5 +1,5 @@
 {
-const VER=2,$=s=>document.querySelector(s),E=Engine;
+const VER=3,$=s=>document.querySelector(s),E=Engine;
 const file=$('#file'),view=$('#view'),before=$('#before'),frame=$('#frame'),stage=$('#stage'),strip=$('#strip'),sheet=$('#sheet'),busy=$('#busy'),cut=$('#cut');
 const ADJ=[['exposure','Экспозиция',-3,3,.05],['contrast','Контраст',-100,100,1],['temp','Температура',-100,100,1],['sat','Насыщенность',-100,100,1],['high','Света',-100,100,1],['shad','Тени',-100,100,1],['grain','Зернистость',-100,100,1],['vig','Виньетка',-100,100,1]];
 const PREVIEW=1600,THUMB=168,TILE=1024,PAD=16,IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1,PHONE=IOS||/Android/.test(navigator.userAgent);
@@ -14,11 +14,11 @@ const wait=()=>new Promise(r=>setTimeout(r));
 // ---- окна
 let sheetOff=null;
 function say(title,text,btns,img){
-  const box=sheet.firstElementChild;box.innerHTML='<h2 id="sh"></h2>';box.firstChild.textContent=title;
+  const box=sheet.firstElementChild;box.className='';box.innerHTML='<h2 id="sh"></h2>';box.firstChild.textContent=title;
   if(img){const i=new Image();i.src=img;i.alt='Готовый снимок';box.append(i)}
   if(text){const p=document.createElement('p');p.textContent=text;box.append(p)}
   btns.forEach(([t,f,keep],i)=>{const b=document.createElement('button');b.className=i?'line':'main';b.textContent=t;b.onclick=()=>{if(!keep)hide();f&&f(b)};box.append(b)});
-  sheet.hidden=false;box.querySelector('button').focus()}
+  sheet.hidden=false;box.scrollTop=0;box.querySelector('button').focus({preventScroll:true})}
 function hide(){sheet.hidden=true;const f=sheetOff;sheetOff=null;f&&f()}
 sheet.onclick=e=>{if(e.target===sheet)hide()};
 function work(t,k){busy.hidden=t==null;if(t!=null){busy.querySelector('p').textContent=t;busy.querySelector('b').style.width=(k||0)*100+'%'}}
@@ -38,7 +38,7 @@ async function load(f){
     if(photo)URL.revokeObjectURL(photo.url);
     const w=img.naturalWidth,h=img.naturalHeight,k=Math.min(1,PREVIEW/Math.max(w,h)),pw=Math.max(1,Math.round(w*k)),ph=Math.max(1,Math.round(h*k));
     before.width=pw;before.height=ph;const c=before.getContext('2d');c.imageSmoothingQuality='high';c.fillStyle='#fff';c.fillRect(0,0,pw,ph);c.drawImage(img,0,0,pw,ph);
-    photo={img,url,w,h,pw,ph,name:(f.name||'photo').replace(/\.[^.]+$/,'')};
+    photo={file:f,img,url,w,h,pw,ph,name:(f.name||'photo').replace(/\.[^.]+$/,'')};
     const g=Math.min(1,320/Math.max(pw,ph)),small=canvasOf(Math.max(2,Math.round(pw*g)),Math.max(2,Math.round(ph*g))),x=small.getContext('2d',{willReadFrequently:true});
     x.imageSmoothingQuality='high';x.drawImage(before,0,0,small.width,small.height);E.setGuide(small);
     S=blank();hist=[blank()];at=0;compare(false);
@@ -92,7 +92,8 @@ function sync(){
   $('#undo').disabled=!at;$('#redo').disabled=at===hist.length-1;$('#reset').disabled=same(S,blank());paint()}
 const jump=k=>{if(hist[at+k]){at+=k;S=copy(hist[at]);sync()}};
 $('#undo').onclick=()=>jump(-1);$('#redo').onclick=()=>jump(1);$('#reset').onclick=()=>{S=blank();commit()};
-[0,1].forEach(i=>$('#t'+i).onclick=()=>[0,1].forEach(j=>{$('#t'+j).setAttribute('aria-selected',i===j);$('#p'+j).hidden=i!==j}));
+const tab=i=>[0,1].forEach(j=>{$('#t'+j).setAttribute('aria-selected',i===j);$('#p'+j).hidden=i!==j});
+[0,1].forEach(i=>$('#t'+i).onclick=()=>{tab(i);if(!fresh.go())fresh.check(true)});
 document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>file.click());
 file.onchange=()=>{const f=file.files[0];file.value='';load(f)};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
@@ -172,6 +173,69 @@ async function save(){
     IOS&&can?[['Сохранить в «Фото»',share,1],['Скачать файлом',down,1],['Закрыть']]:[['Скачать',b=>{down();b.textContent='Скачано'},1],...(can?[['Поделиться',share,1]]:[]),['Закрыть']],url)}
 $('#save').onclick=save;
 
+// ---- как пользоваться и что нового
+function notes(title,list,btns){
+  say(title,'',btns);const d=document.createElement('dl');d.className='notes';
+  for(const [t,x] of list){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=t;b.textContent=x;d.append(a,b)}
+  const box=sheet.firstElementChild,by=document.createElement('p');box.firstChild.after(d);by.className='by';by.textContent='Created by Irina Dobroslavskaya. Версия '+VER;box.append(by)}
+const info=()=>notes('Как пользоваться',[
+  ['Выбери фото','Подойдут JPEG, PNG и HEIC, если его открывает телефон. Оригинал не меняется, снимок никуда не отправляется.'],
+  ['Примерь пресет','Листай ленту: каждый пресет показан на твоём снимке. «Интенсивность» делает его мягче.'],
+  ['Подстрой','Во вкладке «Настройка» ползунки добавляются к пресету. Двойное нажатие на название возвращает ноль.'],
+  ['Сравни','Удерживай снимок, чтобы увидеть оригинал. Кнопка «До и после» включает шторку, её можно двигать.'],
+  ['Отмени','Стрелки наверху отменяют и возвращают шаги, «Сбросить» убирает всё сразу.'],
+  ['Сохрани','Готовый снимок сохраняется отдельным JPEG в полном размере, самые большие немного уменьшаются.'],
+  ['Свои пресеты','Плитка с плюсом загружает XMP, DNG и JSON. Они хранятся только на этом устройстве.'],
+  ['Обновления','«Зерно» обновляется само, когда переходишь между вкладками. Проверить вручную: круглая стрелка внизу экрана.']],
+  [['Понятно'],['Что нового',news]]);
+// Для следующего выпуска поменяйте id и список: экран один раз откроется сам
+const NEWS={id:1,list:[
+  ['Обновление без переустановки','Новая версия включается при переходе между вкладками или по круглой стрелке внизу. Снимок и настройки остаются на месте.'],
+  ['Свои пресеты','Загружай XMP, DNG и JSON с настройками Lightroom: плитка с плюсом в начале ленты.'],
+  ['Как пользоваться','Подсказки теперь под кнопкой «i» внизу экрана.']]};
+const seen=v=>{try{if(v)localStorage.setItem('zerno.news',v);return +localStorage.getItem('zerno.news')}catch(e){return NEWS.id}};
+function news(){seen(NEWS.id);notes('Что нового',NEWS.list,[['Понятно']])}
+document.querySelectorAll('[data-info]').forEach(b=>b.onclick=info);
+
+// ---- обновление. Снимок и все шаги переживают перезагрузку: на секунду кладём их в память телефона
+const shelf=(mode,f)=>new Promise((y,n)=>{const o=indexedDB.open('zerno',1);o.onupgradeneeded=()=>o.result.createObjectStore('s');o.onerror=()=>n(o.error);
+  o.onsuccess=()=>{const t=o.result.transaction('s',mode),r=f(t.objectStore('s'));t.oncomplete=()=>{o.result.close();y(r.result)};t.onerror=t.onabort=()=>{o.result.close();n(t.error)}}});
+let touch=false;
+for(const t of ['pointerdown','pointerup','pointercancel'])addEventListener(t,()=>{touch=t==='pointerdown'},true);
+const fresh={ready:0,busy:false,last:0,
+  free:()=>sheet.hidden&&busy.hidden&&!saving&&!touch,
+  mark(){document.body.classList.toggle('fresh',!!this.ready)},
+  // Сама перезагружается один раз на версию, чтобы не зациклиться. Кнопка срабатывает всегда
+  go(hand){
+    if(!this.ready||!this.free())return false;
+    try{if(!hand&&sessionStorage.getItem('zerno.upd')===String(this.ready))return false;sessionStorage.setItem('zerno.upd',this.ready)}catch(e){if(!hand)return false}
+    this.start();return true},
+  async start(){
+    work('Обновляю');
+    try{if(photo){const at0=at;await shelf('readwrite',s=>s.put({file:photo.file,name:photo.file.name,hist,at:at0,tab:$('#p0').hidden?1:0,t:Date.now()},'keep'))}}
+    catch(e){work(null);return say('Снимок не сохранится при обновлении','Сначала сохрани его, потом обнови «Зерно».',[['Хорошо'],['Обновить сейчас',()=>location.reload()]])}
+    try{(await navigator.serviceWorker?.getRegistration())?.update().catch(()=>{})}catch(e){}
+    location.reload()},
+  async check(auto){
+    const now=Date.now();if(this.busy||auto&&now-this.last<5000)return;this.busy=true;this.last=now;let ok=true;
+    if(!auto)document.body.classList.add('seek');
+    try{const r=await fetch('index.html',{cache:'no-store'});if(!r.ok)throw 0;const v=+(/app\.js\?v=(\d+)/.exec(await r.text())||[])[1];if(!v)throw 0;this.ready=v>VER?v:0}catch(e){ok=false}
+    this.busy=false;document.body.classList.remove('seek');this.mark();
+    if(auto){if(this.ready&&Date.now()-now<4000)this.go();return}
+    if(!this.free())return;
+    if(ok&&this.ready)this.go(true);
+    else if(ok&&navigator.onLine)say('Всё свежее','У тебя последняя версия: '+VER+'.',[['Понятно'],['Что нового',news]]);
+    else say('Нет сети','Проверю обновление, когда появится интернет.',[['Понятно']])}};
+document.querySelectorAll('[data-update]').forEach(b=>b.onclick=()=>fresh.check());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!photo)fresh.check(true)});
+// Возвращаем снимок после обновления
+async function resume(){
+  let k=null;try{if(!sessionStorage.getItem('zerno.upd'))return;k=await shelf('readwrite',s=>{const r=s.get('keep');s.delete('keep');return r})}catch(e){}
+  if(!k||Date.now()-k.t>120000)return;
+  await load(new File([k.file],k.name,{type:k.file.type}));if(!photo)return;
+  hist=k.hist.map(h=>({p:preset(h.p)?h.p:'',a:h.a,adj:{...E.ZERO,...h.adj}}));at=Math.min(k.at,hist.length-1);S=copy(hist[at]);tab(k.tab);sync();
+  strip.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'})}
+
 // ---- запуск и установка
 if(!E.init(view)){document.querySelector('.enter .main').disabled=true;$('#how').hidden=false;$('#how').textContent='Этому браузеру не хватает WebGL 2. Обнови телефон или открой «Зерно» в свежей версии Safari или Chrome.'}
 E.onlost=()=>{if(photo){E.upGuide();E.setSource(before);paint()}};
@@ -183,4 +247,7 @@ if(IOS&&!alone)inst.hidden=false;
 inst.onclick=async()=>{if(offer){offer.prompt();await offer.userChoice;offer=null;inst.hidden=true}
   else say('На экран «Домой»','Открой «Зерно» в Safari, нажми «Поделиться», затем «На экран „Домой“».',[['Понятно']])};
 if('serviceWorker' in navigator&&/github\.io$|^localhost$/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
+// Новичку показывать «Что нового» незачем, а тем, кто уже пользовался, экран откроется один раз
+const old=!!navigator.serviceWorker?.controller||mine.length>0||seen()>0;
+resume().finally(()=>{if(!old)seen(NEWS.id);else if(seen()!==NEWS.id&&sheet.hidden)news()});
 }
