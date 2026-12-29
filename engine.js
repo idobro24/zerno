@@ -1,5 +1,5 @@
 // Обработка на видеокарте телефона (WebGL2). Порядок близок к Camera Raw:
-// локальный контраст → баланс белого → экспозиция → света и тени → тоновая кривая → HSL → насыщенность → тонирование → виньетка → зерно
+// локальный контраст → баланс белого → экспозиция → света и тени → тоновая кривая → HSL → насыщенность → кривые каналов → тонирование → свечение → виньетка → зерно
 const Engine=(()=>{
 const HUES=['Red','Orange','Yellow','Green','Aqua','Blue','Purple','Magenta'],CENTER=[0,30,60,120,180,240,270,300];
 const VS=`#version 300 es
@@ -7,7 +7,7 @@ in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
 const FS=`#version 300 es
 precision highp float;precision highp int;precision highp sampler2D;
 out vec4 o;
-uniform sampler2D uSrc,uGuide,uLut;
+uniform sampler2D uSrc,uGuide,uLut,uGlow;uniform float uBloom;uniform vec3 uWarm;uniform vec4 uMono;
 uniform vec2 uPad,uSrcSize,uOff,uFull;
 uniform float uFlip,uOutH;
 uniform vec3 uWB;uniform float uGain,uCeil,uHi,uSh,uClar,uTex,uSharp,uSat,uVib,uVig;
@@ -52,7 +52,6 @@ void main(){
   float M=max(l.r,max(l.g,l.b));
   if(M>.7&&uCeil>1.){float k=(uCeil-.7)/.3,t=min(1.,(M-.7)/(uCeil-.7));l*=(.7+.3*k*t/(1.+(k-1.)*t))/M;}
   c=tone(clamp(toG(l),0.,1.));
-  if(uRGB>.5)c=vec3(texture(uLut,vec2((c.r*1023.+.5)/1024.,.5)).g,texture(uLut,vec2((c.g*1023.+.5)/1024.,.5)).b,texture(uLut,vec2((c.b*1023.+.5)/1024.,.5)).a);
   // HSL по восьми диапазонам с плавными переходами
   float C[9]=float[9](0.,30.,60.,120.,180.,240.,270.,300.,360.);
   M=max(c.r,max(c.g,c.b));float m=min(c.r,min(c.g,c.b)),cr=M-m;
@@ -66,12 +65,18 @@ void main(){
     c*=exp2(adj.z*.55*smoothstep(.05,.55,sv));
     // Красочность сильнее меняет бледные цвета и бережёт кожу
     float skin=smoothstep(45.,20.,abs(h-24.)),f=uVib>0.?uVib*(1.-sv)*(1.-.5*skin):uVib*(1.-.4*sv);
-    y0=Y(c);c=y0+(c-y0)*max(0.,(1.+uSat)*(1.+f));
+    float ks=max(0.,(1.+uSat)*(1.+f));y0=Y(c);
+    // Свой рецепт перевода в ч/б: включается настолько, насколько убран цвет
+    float g0=mix(y0,dot(c,uMono.rgb),uMono.a*clamp(1.-ks,0.,1.));c=g0+(c-y0)*ks;
     c=fitGamut(c);}
+  // Кривые каналов после насыщенности, иначе в ч/б пресетах пропадал бы их оттенок
+  if(uRGB>.5)c=vec3(texture(uLut,vec2((c.r*1023.+.5)/1024.,.5)).g,texture(uLut,vec2((c.g*1023.+.5)/1024.,.5)).b,texture(uLut,vec2((c.b*1023.+.5)/1024.,.5)).a);
   // Раздельное тонирование теней и светов без изменения яркости
   y=Y(c);float pv=.5-uBal*.35,wH=smoothstep(pv-.45,pv+.45,y);
   c+=(uTintS*(1.-wH)*smoothstep(0.,.22,y)+uTintH*wH*(1.-.55*smoothstep(.85,1.,y))+uTintM*4.*wH*(1.-wH)*smoothstep(0.,.22,y)+uTintG*smoothstep(0.,.22,y));
   c=fitGamut(c);
+  // Bloom: размытый свет ярких участков ложится поверх в режиме Screen, сам снимок не размывается
+  if(uBloom>0.){vec3 b=texture(uGlow,uv).rgb*uWarm;b=mix(vec3(Y(b)),b,clamp(1.+uSat,0.,1.));c=1.-(1.-c)*(1.-clamp(b*uBloom,0.,1.));}
   float r=length((uv-.5)*1.41421);
   c*=exp2(uVig*smoothstep(.3,1.05,r));
   if(uGrain>0.){
@@ -80,8 +85,8 @@ void main(){
     c+=n*uGrain*min(1.,uCell)*(1.-.65*pow(abs(2.*y-1.),2.));}
   c+=(float(hash(uvec2(g)+99u)&1023u)/1023.-.5)*.96/255.;
   o=vec4(clamp(c,0.,1.),1.);}`;
-let gl,prog,U={},src,guide,lut,fbo,fboTex,fboW=0,fboH=0,canvas,ok=false,onlost=()=>{},maxTex=4096;
-const U1=['uFlip','uOutH','uGain','uCeil','uHi','uSh','uClar','uTex','uSharp','uSat','uVib','uVig','uBal','uGrain','uCell','uRough','uRGB'];
+let gl,prog,U={},src,guide,lut,glow,fbo,fboTex,fboW=0,fboH=0,canvas,ok=false,onlost=()=>{},maxTex=4096;
+const U1=['uFlip','uOutH','uGain','uCeil','uHi','uSh','uClar','uTex','uSharp','uSat','uVib','uVig','uBal','uGrain','uCell','uRough','uRGB','uBloom'];
 function tex(unit){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);
   for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
   return t}
@@ -93,11 +98,11 @@ function setup(){
   gl.bindAttribLocation(prog,0,'a');gl.linkProgram(prog);
   if(!gl.getProgramParameter(prog,gl.LINK_STATUS)&&!gl.isContextLost())throw Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);U={};
-  for(const n of [...U1,'uSrc','uGuide','uLut','uPad','uSrcSize','uOff','uFull','uWB','uHSL','uTintS','uTintH','uTintM','uTintG'])U[n]=gl.getUniformLocation(prog,n);
+  for(const n of [...U1,'uSrc','uGuide','uLut','uPad','uSrcSize','uOff','uFull','uWB','uHSL','uTintS','uTintH','uTintM','uTintG','uGlow','uWarm','uMono'])U[n]=gl.getUniformLocation(prog,n);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
-  src=tex(0);guide=tex(1);lut=tex(2);fboTex=tex(3);fbo=gl.createFramebuffer();fboW=fboH=0;
-  gl.uniform1i(U.uSrc,0);gl.uniform1i(U.uGuide,1);gl.uniform1i(U.uLut,2);
+  src=tex(0);guide=tex(1);lut=tex(2);fboTex=tex(3);glow=tex(4);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));glowKey='';fbo=gl.createFramebuffer();fboW=fboH=0;
+  gl.uniform1i(U.uSrc,0);gl.uniform1i(U.uGuide,1);gl.uniform1i(U.uLut,2);gl.uniform1i(U.uGlow,4);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.disable(gl.DITHER);maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE);
   return ok=true}
 function init(c){canvas=c;
@@ -139,19 +144,40 @@ function compile(preset,amount=100,adj=ZERO){
     hsl.set(bw?[0,0,l]:[h*Math.min(45,.9*(h>0?next:prev)),S,l],i*3)});
   const tint=(H,S)=>{const q=S*.3,c=[0,4,2].map(o=>clamp(Math.abs((H/60+o)%6-3)-1,0,1)),y=.2126*c[0]+.7152*c[1]+.0722*c[2];return c.map(x=>(x-y)*q)};
   const g=clamp(v('GrainAmount')+adj.grain,0,100)/100;
-  return{rgb:rgb.some(Boolean)?1:0,tintM:tint(s.ColorGradeMidtoneHue||0,v('ColorGradeMidtoneSat')/100),tintG:tint(s.ColorGradeGlobalHue||0,v('ColorGradeGlobalSat')/100),
+  const B=s.Bloom,mm=s.MonoMix;
+  return{bloom:B&&k>0?{r:B.radius,t:B.threshold}:null,glow:B?B.strength*k*Math.min(1.5,2**(adj.exposure/2.2)):0,warm:B?[1,1-.14*B.warmth,1-.38*B.warmth]:[1,1,1],mono:mm?[...mm,1]:[0,0,0,0],
+    rgb:rgb.some(Boolean)?1:0,tintM:tint(s.ColorGradeMidtoneHue||0,v('ColorGradeMidtoneSat')/100),tintG:tint(s.ColorGradeGlobalHue||0,v('ColorGradeGlobalSat')/100),
     wb,gain,hi:hi*1.1,sh:sh*1.25,ceil:Math.max(1,gain*Math.max(...wb)*2**Math.max(0,hi*.6)),lut,hsl,
     clar:v('Clarity2012')/100+.5*dz,tex:v('Texture')/100*1.1,sharp:v('Sharpness')/100*1.2,
     sat:(1+sum('Saturation',adj.sat)+.25*dz)*(1-bw*k)-1,vib:v('Vibrance')/100,
     tintS:tint(s.SplitToningShadowHue||0,v('SplitToningShadowSaturation')/100),tintH:tint(s.SplitToningHighlightHue||0,v('SplitToningHighlightSaturation')/100),bal:(s.SplitToningBalance||0)/100,
     vig:(x=>x>0?x*.55:x)(sum('PostCropVignetteAmount',adj.vig)),grain:g*.17,size:s.GrainSize||25,rough:clamp((s.GrainFrequency??50)/100,0,1)*.7}}
+// ---- Bloom: маска ярких участков с их цветом, размытая на долю короткой стороны. Одна на весь снимок
+let glowSrc=null,glowKey='';const glowMaps=new Map();
+function setGlow(c){const x=c.getContext('2d').getImageData(0,0,c.width,c.height);glowSrc={w:c.width,h:c.height,d:x.data};glowMaps.clear();glowKey=''}
+function glowMap(b){
+  const key=b.t+'|'+b.r;if(glowMaps.has(key))return[key,glowMaps.get(key)];
+  const {w,h,d}=glowSrc,n=w*h,o=new Float32Array(n*4),lo=Math.max(0,b.t-.05),hi=Math.min(1,b.t+.15);
+  let sigma=b.r*Math.min(w,h);const r=Math.max(1,Math.round((Math.sqrt(4*sigma*sigma+1)-1)/2));
+  for(let c=0;c<3;c++){
+    let a=new Float32Array(n),t=new Float32Array(n);
+    for(let i=0;i<n;i++){const y=(.2126*d[i*4]+.7152*d[i*4+1]+.0722*d[i*4+2])/255,q=Math.min(1,Math.max(0,(y-lo)/(hi-lo)));a[i]=d[i*4+c]/255*q*q*(3-2*q)}
+    // три прохода среднего почти не отличить от гауссова размытия
+    for(let k=0;k<3;k++){
+      for(let y=0;y<h;y++){let s=0,m=y*w;for(let x=-r;x<=r;x++)s+=a[m+Math.min(w-1,Math.max(0,x))];for(let x=0;x<w;x++){t[m+x]=s/(2*r+1);s+=a[m+Math.min(w-1,x+r+1)]-a[m+Math.max(0,x-r)]}}
+      for(let x=0;x<w;x++){let s=0;for(let y=-r;y<=r;y++)s+=t[Math.min(h-1,Math.max(0,y))*w+x];for(let y=0;y<h;y++){a[y*w+x]=s/(2*r+1);s+=t[Math.min(h-1,y+r+1)*w+x]-t[Math.max(0,y-r)*w+x]}}}
+    for(let i=0;i<n;i++)o[i*4+c]=a[i]}
+  if(glowMaps.size>7)glowMaps.delete(glowMaps.keys().next().value);
+  glowMaps.set(key,o);return[key,o]}
 let lastLut=null;
 function params(p,full){
+  if(p.bloom&&glowSrc){const [key,o]=glowMap(p.bloom);if(key!==glowKey){gl.activeTexture(gl.TEXTURE4);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,glowSrc.w,glowSrc.h,0,gl.RGBA,gl.FLOAT,o);glowKey=key}}
+  gl.uniform3fv(U.uWarm,p.warm);gl.uniform4fv(U.uMono,p.mono);
   gl.activeTexture(gl.TEXTURE2);
   if(lastLut!==p.lut){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,1024,1,0,gl.RGBA,gl.FLOAT,p.lut);lastLut=p.lut}
   gl.uniform3fv(U.uWB,p.wb);gl.uniform3fv(U.uHSL,p.hsl);gl.uniform3fv(U.uTintS,p.tintS);gl.uniform3fv(U.uTintH,p.tintH);gl.uniform3fv(U.uTintM,p.tintM);gl.uniform3fv(U.uTintG,p.tintG);
   const L=Math.max(full[0],full[1]);
-  for(const [n,x] of [['uGain',p.gain],['uCeil',p.ceil],['uHi',p.hi],['uSh',p.sh],['uClar',p.clar],['uTex',p.tex],['uSharp',p.sharp],['uSat',p.sat],['uVib',p.vib],['uVig',p.vig*1.1],['uBal',p.bal],['uGrain',p.grain],['uCell',L/2600*p.size/25],['uRough',p.rough],['uRGB',p.rgb]])gl.uniform1f(U[n],x)}
+  for(const [n,x] of [['uGain',p.gain],['uCeil',p.ceil],['uHi',p.hi],['uSh',p.sh],['uClar',p.clar],['uTex',p.tex],['uSharp',p.sharp],['uSat',p.sat],['uVib',p.vib],['uVig',p.vig*1.1],['uBal',p.bal],['uGrain',p.grain],['uCell',L/2600*p.size/25],['uRough',p.rough],['uRGB',p.rgb],['uBloom',p.bloom?p.glow:0]])gl.uniform1f(U[n],x)}
 // Карта окружения: управляемый фильтр по уменьшенной копии. Одна на весь снимок, поэтому между кусочками нет швов
 function setGuide(small){
   const w=small.width,h=small.height,d=small.getContext('2d').getImageData(0,0,w,h).data,n=w*h,I=new Float32Array(n),Q=new Float32Array(n);
@@ -180,5 +206,5 @@ function read(p,w,h,pad,off,full,out){
   gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,w,h);params(p,full);place(pad,off,full,h,false);gl.drawArrays(gl.TRIANGLES,0,3);
   gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,out);
   if(gl.isContextLost())throw Error('gpu')}
-return{init,compile,setGuide,upGuide,setSource,draw,read,ZERO,map:null,set onlost(f){onlost=()=>{lastLut=null;f()}},get ok(){return ok},get maxTex(){return maxTex}}
+return{init,compile,setGlow,setGuide,upGuide,setSource,draw,read,ZERO,map:null,set onlost(f){onlost=()=>{lastLut=null;f()}},get ok(){return ok},get maxTex(){return maxTex}}
 })();

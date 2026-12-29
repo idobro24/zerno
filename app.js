@@ -1,5 +1,5 @@
 {
-const VER=4,$=s=>document.querySelector(s),E=Engine;
+const VER=5,$=s=>document.querySelector(s),E=Engine;
 const file=$('#file'),view=$('#view'),before=$('#before'),frame=$('#frame'),stage=$('#stage'),strip=$('#strip'),sheet=$('#sheet'),busy=$('#busy'),cut=$('#cut');
 const ADJ=[['exposure','Экспозиция',-3,3,.05],['contrast','Контраст',-100,100,1],['temp','Температура',-100,100,1],['sat','Насыщенность',-100,100,1],['high','Света',-100,100,1],['shad','Тени',-100,100,1],['grain','Зернистость',-100,100,1],['vig','Виньетка',-100,100,1]];
 const PREVIEW=1600,THUMB=168,TILE=1024,PAD=16,IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1,PHONE=IOS||/Android/.test(navigator.userAgent);
@@ -41,6 +41,7 @@ async function load(f){
     photo={file:f,img,url,w,h,pw,ph,name:(f.name||'photo').replace(/\.[^.]+$/,'')};
     const g=Math.min(1,320/Math.max(pw,ph)),small=canvasOf(Math.max(2,Math.round(pw*g)),Math.max(2,Math.round(ph*g))),x=small.getContext('2d',{willReadFrequently:true});
     x.imageSmoothingQuality='high';x.drawImage(before,0,0,small.width,small.height);E.setGuide(small);
+    const q=Math.min(1,560/Math.max(pw,ph)),lit=canvasOf(Math.max(2,Math.round(pw*q)),Math.max(2,Math.round(ph*q))),z=lit.getContext('2d',{willReadFrequently:true});z.imageSmoothingQuality='high';z.drawImage(before,0,0,lit.width,lit.height);E.setGlow(lit);
     S=blank();hist=[blank()];at=0;kept=null;compare(false);
     $('#hello').hidden=true;$('#lab').hidden=false;
     thumbs();fit();sync();strip.scrollTo(0,0);
@@ -115,13 +116,16 @@ function redraw(){const y=strip.scrollLeft;tiles();if(photo)thumbs();strip.scrol
 pick.onchange=async()=>{
   const fs=[...pick.files];pick.value='';if(!fs.length)return;
   work('Читаю пресеты');await wait();const r=await Own.read(fs);work(null);redraw();
-  if(r.added.length){S.p=r.added[0].id;S.a=100;commit();strip.querySelector(`[data-p="${S.p}"]`).scrollIntoView({block:'nearest',inline:'center'})}
+  const got=[...r.added,...r.renew];
+  if(got.length){S.p=mine[0].id;S.a=100;commit();strip.scrollTo(0,0)}
   const t=[];
+  if(r.renew.length)t.push('Обновлено: '+r.renew.map(x=>x.name).join(', ')+'.');
   if(r.same.length)t.push('Уже есть: '+r.same.join(', ')+'.');
   if(r.bad.length)t.push('Не получилось прочитать: '+r.bad.join(', ')+'. Подойдут XMP, DNG и JSON с настройками Lightroom. Архив ZIP сначала распакуй.');
   if(r.miss.length)t.push('Не всё из этих пресетов можно повторить: '+r.miss.join(', ')+'. Цвет может отличаться от Lightroom.');
   if(!r.saved)t.push('Телефон не дал их сохранить, после закрытия они пропадут.');
-  if(t.length||r.added.length>1)say(r.added.length?'Добавлено: '+r.added.length:'Новых пресетов нет',t.join(' ')||'Они стоят в начале ленты.',[['Понятно']])};
+  if(got.length>1)t.push('Они стоят в начале ленты.');
+  if(t.length)say(r.added.length?'Добавлено: '+r.added.length:r.renew.length?'Пресеты обновлены':'Новых пресетов нет',t.join(' '),[['Понятно']])};
 function manage(){
   say('Свои пресеты','Хранятся только на этом устройстве. Сами файлы тоже сохрани у себя.',[['Загрузить ещё',()=>pick.click()],['Закрыть']]);
   const u=document.createElement('ul');u.className='own';
@@ -198,7 +202,9 @@ const info=()=>notes('Как пользоваться',[
   ['Обновления','«Зерно» обновляется само, когда переходишь между вкладками. Проверить вручную: круглая стрелка внизу экрана.']],
   [['Понятно'],['Что нового',news]]);
 // Для следующего выпуска поменяйте id и список: экран один раз откроется сам
-const NEWS={id:2,list:[
+const NEWS={id:3,list:[
+  ['Свечение Bloom','Мягкий свет вокруг ярких участков, сам снимок остаётся резким. Работает в пресетах, где оно задано. Если такой пресет уже загружен, загрузи его файл ещё раз.'],
+  ['Новые пресеты первыми','Последняя загрузка теперь стоит в самом начале ленты. Пресет с тем же названием обновляется, а не дублируется.'],
   ['Назад на главный экран','Стрелка слева вверху закрывает снимок. Если обработка не сохранена, «Зерно» сначала спросит.'],
   ['Обновление без переустановки','Новая версия включается при переходе между вкладками или по круглой стрелке внизу. Снимок и настройки остаются на месте.'],
   ['Свои пресеты','Загружай XMP, DNG и JSON с настройками Lightroom: плитка с плюсом в начале ленты.'],
