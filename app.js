@@ -1,5 +1,5 @@
 {
-const VER=3,$=s=>document.querySelector(s),E=Engine;
+const VER=4,$=s=>document.querySelector(s),E=Engine;
 const file=$('#file'),view=$('#view'),before=$('#before'),frame=$('#frame'),stage=$('#stage'),strip=$('#strip'),sheet=$('#sheet'),busy=$('#busy'),cut=$('#cut');
 const ADJ=[['exposure','Экспозиция',-3,3,.05],['contrast','Контраст',-100,100,1],['temp','Температура',-100,100,1],['sat','Насыщенность',-100,100,1],['high','Света',-100,100,1],['shad','Тени',-100,100,1],['grain','Зернистость',-100,100,1],['vig','Виньетка',-100,100,1]];
 const PREVIEW=1600,THUMB=168,TILE=1024,PAD=16,IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1,PHONE=IOS||/Android/.test(navigator.userAgent);
@@ -8,7 +8,7 @@ const MAXPX=(navigator.deviceMemory&&navigator.deviceMemory<4?24.5:50)*1e6;
 // Пресет хранится по имени-ключу: b0…b14 встроенные, u… загруженные
 const mine=Own.list,preset=id=>id&&(id[0]==='b'?PRESETS[+id.slice(1)]:mine.find(x=>x.id===id));
 const blank=()=>({p:'',a:100,adj:{...E.ZERO}}),copy=s=>({p:s.p,a:s.a,adj:{...s.adj}}),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-let photo=null,S=blank(),hist=[blank()],at=0,comparing=false,cutX=.5;
+let kept=null,photo=null,S=blank(),hist=[blank()],at=0,comparing=false,cutX=.5;
 const wait=()=>new Promise(r=>setTimeout(r));
 
 // ---- окна
@@ -41,7 +41,7 @@ async function load(f){
     photo={file:f,img,url,w,h,pw,ph,name:(f.name||'photo').replace(/\.[^.]+$/,'')};
     const g=Math.min(1,320/Math.max(pw,ph)),small=canvasOf(Math.max(2,Math.round(pw*g)),Math.max(2,Math.round(ph*g))),x=small.getContext('2d',{willReadFrequently:true});
     x.imageSmoothingQuality='high';x.drawImage(before,0,0,small.width,small.height);E.setGuide(small);
-    S=blank();hist=[blank()];at=0;compare(false);
+    S=blank();hist=[blank()];at=0;kept=null;compare(false);
     $('#hello').hidden=true;$('#lab').hidden=false;
     thumbs();fit();sync();strip.scrollTo(0,0);
   }catch(e){console.error(e);say('Не хватило памяти','Закрой другие приложения и попробуй ещё раз или выбери снимок поменьше.',[['Понятно']])}
@@ -94,6 +94,14 @@ const jump=k=>{if(hist[at+k]){at+=k;S=copy(hist[at]);sync()}};
 $('#undo').onclick=()=>jump(-1);$('#redo').onclick=()=>jump(1);$('#reset').onclick=()=>{S=blank();commit()};
 const tab=i=>[0,1].forEach(j=>{$('#t'+j).setAttribute('aria-selected',i===j);$('#p'+j).hidden=i!==j});
 [0,1].forEach(i=>$('#t'+i).onclick=()=>{tab(i);if(!fresh.go())fresh.check(true)});
+// Назад на главный экран. Если есть несохранённая обработка, сначала спрашиваем
+function leave(){
+  URL.revokeObjectURL(photo.url);photo=null;before.width=before.height=1;S=blank();hist=[blank()];at=0;compare(false);tab(0);
+  $('#lab').hidden=true;$('#hello').hidden=false;if(!fresh.go())fresh.check(true)}
+$('#home').onclick=()=>{
+  if(!photo||saving)return;
+  if(same(S,blank())||kept&&same(S,kept))return leave();
+  say('Закрыть снимок?','Обработка не сохранена. Оригинал останется в галерее без изменений.',[['Сохранить',save],['Закрыть без сохранения',leave],['Продолжить обработку']])};
 document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>file.click());
 file.onchange=()=>{const f=file.files[0];file.value='';load(f)};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
@@ -164,10 +172,10 @@ async function save(){
   for(let i=0;i<3&&!out;i++)try{out=await render(scale)}catch(e){console.error(e);scale*=.7;await new Promise(r=>setTimeout(r,400))}
   saving=false;if(E.ok){E.setSource(before);paint()}work(null);
   if(!out)return say('Не получилось сохранить','Снимку не хватило памяти. Закрой другие приложения и попробуй ещё раз.',[['Попробовать ещё раз',save],['Закрыть']]);
-  const name=photo.name+'-zerno.jpg',f=new File([out.blob],name,{type:'image/jpeg'}),url=URL.createObjectURL(f);
+  const done=copy(S),name=photo.name+'-zerno.jpg',f=new File([out.blob],name,{type:'image/jpeg'}),url=URL.createObjectURL(f);
   sheetOff=()=>setTimeout(()=>URL.revokeObjectURL(url),60000);
-  const down=()=>{const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove()};
-  const can=PHONE&&navigator.canShare&&navigator.canShare({files:[f]}),share=async b=>{try{await navigator.share({files:[f]});b.textContent='Готово'}catch(e){if(e.name!=='AbortError')down()}};
+  const down=()=>{const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();kept=done};
+  const can=PHONE&&navigator.canShare&&navigator.canShare({files:[f]}),share=async b=>{try{await navigator.share({files:[f]});kept=done;b.textContent='Готово'}catch(e){if(e.name!=='AbortError')down()}};
   const mb=(out.blob.size/1048576).toFixed(1).replace('.',',');
   say('Снимок готов',`${out.W} × ${out.H}, ${mb} МБ, JPEG.`+(out.W<photo.w?` Оригинал ${photo.w} × ${photo.h}, пришлось уменьшить из-за памяти устройства.`:'')+(IOS&&can?' В следующем окне выбери «Сохранить изображение», и он появится в «Фото».':''),
     IOS&&can?[['Сохранить в «Фото»',share,1],['Скачать файлом',down,1],['Закрыть']]:[['Скачать',b=>{down();b.textContent='Скачано'},1],...(can?[['Поделиться',share,1]]:[]),['Закрыть']],url)}
@@ -185,11 +193,13 @@ const info=()=>notes('Как пользоваться',[
   ['Сравни','Удерживай снимок, чтобы увидеть оригинал. Кнопка «До и после» включает шторку, её можно двигать.'],
   ['Отмени','Стрелки наверху отменяют и возвращают шаги, «Сбросить» убирает всё сразу.'],
   ['Сохрани','Готовый снимок сохраняется отдельным JPEG в полном размере, самые большие немного уменьшаются.'],
+  ['Вернись на главный экран','Стрелка слева вверху закрывает снимок. Там можно выбрать другое фото.'],
   ['Свои пресеты','Плитка с плюсом загружает XMP, DNG и JSON. Они хранятся только на этом устройстве.'],
   ['Обновления','«Зерно» обновляется само, когда переходишь между вкладками. Проверить вручную: круглая стрелка внизу экрана.']],
   [['Понятно'],['Что нового',news]]);
 // Для следующего выпуска поменяйте id и список: экран один раз откроется сам
-const NEWS={id:1,list:[
+const NEWS={id:2,list:[
+  ['Назад на главный экран','Стрелка слева вверху закрывает снимок. Если обработка не сохранена, «Зерно» сначала спросит.'],
   ['Обновление без переустановки','Новая версия включается при переходе между вкладками или по круглой стрелке внизу. Снимок и настройки остаются на месте.'],
   ['Свои пресеты','Загружай XMP, DNG и JSON с настройками Lightroom: плитка с плюсом в начале ленты.'],
   ['Как пользоваться','Подсказки теперь под кнопкой «i» внизу экрана.']]};

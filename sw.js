@@ -1,5 +1,5 @@
 // Работа без интернета. При каждом обновлении меняйте номер здесь, ?v= в index.html и VER в app.js
-const CACHE='zerno-v3';
+const CACHE='zerno-v4';
 const FILES=['./','index.html','style.css','presets.js','engine.js','encoder.js','own.js','app.js','manifest.webmanifest','mark.svg','icon-180.png','icon-192.png','icon-512.png','icon-mask.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('zerno-')&&x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
