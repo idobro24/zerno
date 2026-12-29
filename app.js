@@ -1,11 +1,13 @@
 {
-const VER=1,$=s=>document.querySelector(s),E=Engine;
+const VER=2,$=s=>document.querySelector(s),E=Engine;
 const file=$('#file'),view=$('#view'),before=$('#before'),frame=$('#frame'),stage=$('#stage'),strip=$('#strip'),sheet=$('#sheet'),busy=$('#busy'),cut=$('#cut');
 const ADJ=[['exposure','Экспозиция',-3,3,.05],['contrast','Контраст',-100,100,1],['temp','Температура',-100,100,1],['sat','Насыщенность',-100,100,1],['high','Света',-100,100,1],['shad','Тени',-100,100,1],['grain','Зернистость',-100,100,1],['vig','Виньетка',-100,100,1]];
 const PREVIEW=1600,THUMB=168,TILE=1024,PAD=16,IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1,PHONE=IOS||/Android/.test(navigator.userAgent);
 // Верхняя граница для сохранения: 50 Мп, на устройствах с малой памятью 24 Мп
 const MAXPX=(navigator.deviceMemory&&navigator.deviceMemory<4?24.5:50)*1e6;
-const blank=()=>({p:-1,a:100,adj:{...E.ZERO}}),copy=s=>({p:s.p,a:s.a,adj:{...s.adj}}),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// Пресет хранится по имени-ключу: b0…b14 встроенные, u… загруженные
+const mine=Own.list,preset=id=>id&&(id[0]==='b'?PRESETS[+id.slice(1)]:mine.find(x=>x.id===id));
+const blank=()=>({p:'',a:100,adj:{...E.ZERO}}),copy=s=>({p:s.p,a:s.a,adj:{...s.adj}}),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 let photo=null,S=blank(),hist=[blank()],at=0,comparing=false,cutX=.5;
 const wait=()=>new Promise(r=>setTimeout(r));
 
@@ -41,20 +43,21 @@ async function load(f){
     x.imageSmoothingQuality='high';x.drawImage(before,0,0,small.width,small.height);E.setGuide(small);
     S=blank();hist=[blank()];at=0;compare(false);
     $('#hello').hidden=true;$('#lab').hidden=false;
-    thumbs();E.setSource(before);fit();sync();strip.scrollTo(0,0);
+    thumbs();fit();sync();strip.scrollTo(0,0);
   }catch(e){console.error(e);say('Не хватило памяти','Закрой другие приложения и попробуй ещё раз или выбери снимок поменьше.',[['Понятно']])}
   work(null)}
 function thumbs(){
   const {pw,ph}=photo,k=THUMB/Math.min(pw,ph),W=Math.max(THUMB,Math.round(pw*k)),H=Math.max(THUMB,Math.round(ph*k)),ox=(W-THUMB)>>1,oy=(H-THUMB)>>1,t=canvasOf(THUMB,THUMB),c=t.getContext('2d');
   c.imageSmoothingQuality='high';c.drawImage(before,-ox,-oy,W,H);E.setSource(t);
   const out=new Uint8Array(THUMB*THUMB*4);
-  strip.querySelectorAll('button').forEach((b,i)=>{
+  strip.querySelectorAll('[data-p]').forEach(b=>{
     const x=b.querySelector('canvas').getContext('2d');
-    if(!i)return x.drawImage(t,0,0);
-    E.read(E.compile(PRESETS[i-1]),THUMB,THUMB,[0,0],[ox,oy],[W,H],out);
-    const d=x.createImageData(THUMB,THUMB);d.data.set(out);x.putImageData(d,0,0)})}
+    if(!b.dataset.p)return x.drawImage(t,0,0);
+    E.read(E.compile(preset(b.dataset.p)),THUMB,THUMB,[0,0],[ox,oy],[W,H],out);
+    const d=x.createImageData(THUMB,THUMB);d.data.set(out);x.putImageData(d,0,0)});
+  E.setSource(before)}
 let raf=0;
-const paint=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(photo&&!saving)E.draw(E.compile(PRESETS[S.p],S.a,S.adj),photo.pw,photo.ph)})};
+const paint=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(photo&&!saving)E.draw(E.compile(preset(S.p),S.a,S.adj),photo.pw,photo.ph)})};
 function fit(){
   if(!photo||!stage.clientWidth)return;const w=stage.clientWidth-8,h=stage.clientHeight-10,k=Math.min(w/photo.pw,h/photo.ph);
   frame.style.width=Math.round(photo.pw*k)+'px';frame.style.height=Math.round(photo.ph*k)+'px'}
@@ -74,12 +77,18 @@ function slider(host,key,label,min,max,step){
   let last=0;l.querySelector('span').onclick=e=>{e.preventDefault();const n=Date.now();if(n-last<400){set(def);commit()}last=n};
   return{show,r}}
 const amount=slider($('#amount'),'a','Интенсивность',0,100,1),adj=ADJ.map(a=>slider($('#adj'),...a));
-[{name:'Оригинал'},...PRESETS].forEach((p,i)=>{const b=document.createElement('button');b.innerHTML=`<canvas width="${THUMB}" height="${THUMB}"></canvas>`;b.append(p.name);b.dataset.p=i-1;strip.append(b)});
-strip.onclick=e=>{const b=e.target.closest('button');if(!b)return;const p=+b.dataset.p;if(p===S.p)return;S.p=p;S.a=100;commit();b.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'nearest',inline:'center'})};
+function tiles(){
+  strip.innerHTML='';
+  const add=(id,name)=>{const b=document.createElement('button');b.innerHTML=`<canvas width="${THUMB}" height="${THUMB}"></canvas>`;const s=document.createElement('span');s.textContent=name;b.append(s);b.dataset.p=id;strip.append(b)};
+  add('','Оригинал');
+  const n=document.createElement('button');n.id='add';n.innerHTML='<i aria-hidden="true"></i><span>Свои пресеты</span>';strip.append(n);
+  mine.forEach(p=>add(p.id,p.name));PRESETS.forEach((p,i)=>add('b'+i,p.name))}
+tiles();
+strip.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='add')return mine.length?manage():pick.click();const p=b.dataset.p;if(p===S.p)return;S.p=p;S.a=100;commit();b.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'nearest',inline:'center'})};
 function commit(){if(!same(S,hist[at])){hist.length=at+1;hist.push(copy(S));if(hist.length>60)hist.shift();at=hist.length-1}sync()}
 function sync(){
-  amount.show();amount.r.disabled=S.p<0;$('#amount').style.opacity=S.p<0?.4:1;adj.forEach(a=>a.show());
-  strip.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.p===S.p));
+  amount.show();amount.r.disabled=!S.p;$('#amount').style.opacity=S.p?1:.4;adj.forEach(a=>a.show());
+  strip.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===S.p));
   $('#undo').disabled=!at;$('#redo').disabled=at===hist.length-1;$('#reset').disabled=same(S,blank());paint()}
 const jump=k=>{if(hist[at+k]){at+=k;S=copy(hist[at]);sync()}};
 $('#undo').onclick=()=>jump(-1);$('#redo').onclick=()=>jump(1);$('#reset').onclick=()=>{S=blank();commit()};
@@ -90,6 +99,28 @@ addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e
 addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!sheet.hidden)hide();
   if((e.metaKey||e.ctrlKey)&&e.code==='KeyZ'&&photo&&sheet.hidden&&busy.hidden){e.preventDefault();jump(e.shiftKey?1:-1)}});
+
+// ---- свои пресеты
+const pick=$('#pick');
+function redraw(){const y=strip.scrollLeft;tiles();if(photo)thumbs();strip.scrollLeft=y;sync()}
+pick.onchange=async()=>{
+  const fs=[...pick.files];pick.value='';if(!fs.length)return;
+  work('Читаю пресеты');await wait();const r=await Own.read(fs);work(null);redraw();
+  if(r.added.length){S.p=r.added[0].id;S.a=100;commit();strip.querySelector(`[data-p="${S.p}"]`).scrollIntoView({block:'nearest',inline:'center'})}
+  const t=[];
+  if(r.same.length)t.push('Уже есть: '+r.same.join(', ')+'.');
+  if(r.bad.length)t.push('Не получилось прочитать: '+r.bad.join(', ')+'. Подойдут XMP, DNG и JSON с настройками Lightroom. Архив ZIP сначала распакуй.');
+  if(r.miss.length)t.push('Не всё из этих пресетов можно повторить: '+r.miss.join(', ')+'. Цвет может отличаться от Lightroom.');
+  if(!r.saved)t.push('Телефон не дал их сохранить, после закрытия они пропадут.');
+  if(t.length||r.added.length>1)say(r.added.length?'Добавлено: '+r.added.length:'Новых пресетов нет',t.join(' ')||'Они стоят в начале ленты.',[['Понятно']])};
+function manage(){
+  say('Свои пресеты','Хранятся только на этом устройстве. Сами файлы тоже сохрани у себя.',[['Загрузить ещё',()=>pick.click()],['Закрыть']]);
+  const u=document.createElement('ul');u.className='own';
+  mine.forEach(p=>{const l=document.createElement('li'),n=document.createElement('span'),b=document.createElement('button');n.textContent=p.name;b.textContent='Удалить';b.setAttribute('aria-label','Удалить '+p.name);
+    let sure=0;b.onclick=()=>{if(!sure){sure=1;b.textContent='Точно?';b.className='sure';setTimeout(()=>{sure=0;b.textContent='Удалить';b.className=''},3000);return}
+      Own.drop(p.id);l.remove();for(const h of hist)if(h.p===p.id)h.p='';if(S.p===p.id)S.p='';redraw();if(!mine.length)hide()};
+    l.append(n,b);u.append(l)});
+  sheet.firstElementChild.querySelector('p').after(u)}
 
 // ---- до и после: шторка по кнопке, а если удерживать снимок, виден оригинал
 function clip(){view.style.clipPath=comparing?`inset(0 0 0 ${cutX*100}%)`:'';cut.style.left=cutX*100+'%'}
@@ -105,7 +136,7 @@ frame.oncontextmenu=e=>e.preventDefault();
 // ---- сохранение: снимок в полном размере считается кусочками и сразу собирается в JPEG
 let saving=false;
 async function render(scale){
-  const W=Math.max(1,Math.round(photo.w*scale)),H=Math.max(1,Math.round(photo.h*scale)),p=E.compile(PRESETS[S.p],S.a,S.adj);
+  const W=Math.max(1,Math.round(photo.w*scale)),H=Math.max(1,Math.round(photo.h*scale)),p=E.compile(preset(S.p),S.a,S.adj);
   const wk=new Worker('encoder.js?v='+VER),wait1=()=>new Promise((y,n)=>{wk.onmessage=e=>y(e.data);wk.onerror=e=>n(Error(e.message||'worker'))});
   try{
     wk.postMessage({begin:[W,H,94]});

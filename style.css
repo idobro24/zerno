@@ -53,6 +53,9 @@ header{display:flex;align-items:center;gap:2px;padding:6px 12px 6px 6px}
 #strip::-webkit-scrollbar{display:none}
 #strip button{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;width:84px;text-align:center;color:var(--soft);font-size:12px;line-height:1.2;touch-action:pan-x}
 #strip canvas{display:block;width:84px;height:84px;border:1px solid var(--line);margin-bottom:6px;border-radius:3px}
+#add i{width:84px;height:84px;flex:none;border:1px dashed var(--soft);border-radius:3px;margin-bottom:6px;background:linear-gradient(var(--amber),var(--amber)) center/22px 1.5px no-repeat,linear-gradient(var(--amber),var(--amber)) center/1.5px 22px no-repeat}
+#strip span{max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.own{list-style:none;margin:0;padding:0;max-height:38vh;overflow-y:auto}.own li{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line)}.own span{overflow-wrap:anywhere}.own button{color:var(--soft);padding:0 4px;flex:none}.own .sure{color:var(--amber)}
 #strip [aria-pressed=true]{color:var(--ink)}
 #strip [aria-pressed=true] canvas{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber)}
 #adj{display:grid;grid-template-columns:1fr 1fr;gap:0 22px;padding:0 18px}
@@ -80,7 +83,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 #busy i{display:block;height:2px;background:var(--line);margin-top:12px}#busy b{display:block;height:100%;width:0;background:var(--amber)}
 
 /* Планшет стоя: крупнее превью, шире отступы */
-@media (min-width:700px) and (orientation:portrait){#strip button,#strip canvas{width:112px}#strip canvas{height:112px}#p0,#p1{height:226px}#adj{gap:4px 40px;padding:4px 28px}#adj input{height:32px}.bar{padding:0 28px}#strip{padding-inline:28px}}
+@media (min-width:700px) and (orientation:portrait){#strip button,#strip canvas,#add i{width:112px}#strip canvas,#add i{height:112px}#p0,#p1{height:226px}#adj{gap:4px 40px;padding:4px 28px}#adj input{height:32px}.bar{padding:0 28px}#strip{padding-inline:28px}}
 /* Альбомная ориентация: снимок слева, панель справа */
 @media (orientation:landscape) and (min-width:560px){
 #lab{grid-template:auto minmax(0,1fr)/minmax(0,1fr) clamp(306px,34vw,372px)}
@@ -91,7 +94,7 @@ header{grid-column:1/3}
 #p0,#p1{height:auto;flex:1;display:flex;flex-direction:column;overflow:hidden}
 #p1{overflow-y:auto}
 #strip{flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));align-content:start;grid-auto-rows:max-content;gap:14px 10px;overflow:hidden auto;touch-action:pan-y}
-#strip button{width:auto;touch-action:pan-y}#strip canvas{width:100%;height:auto;aspect-ratio:1}
+#strip button{width:auto;touch-action:pan-y}#strip canvas,#add i{width:100%;height:auto;aspect-ratio:1}
 #adj{grid-template-columns:1fr;gap:12px}
 #sheet{place-items:center}#sheet>div{border-radius:18px;border-bottom:1px solid var(--line)}}
-@media (max-height:620px) and (orientation:portrait){#p0,#p1{height:176px}#strip canvas,#strip button{width:66px}#strip canvas{height:66px}#adj .sl span{line-height:16px}#adj input{height:24px}}
+@media (max-height:620px) and (orientation:portrait){#p0,#p1{height:176px}#strip canvas,#strip button,#add i{width:66px}#strip canvas,#add i{height:66px}#adj .sl span{line-height:16px}#adj input{height:24px}}

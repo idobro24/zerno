@@ -11,7 +11,7 @@ uniform sampler2D uSrc,uGuide,uLut;
 uniform vec2 uPad,uSrcSize,uOff,uFull;
 uniform float uFlip,uOutH;
 uniform vec3 uWB;uniform float uGain,uCeil,uHi,uSh,uClar,uTex,uSharp,uSat,uVib,uVig;
-uniform vec3 uHSL[8];uniform vec3 uTintS,uTintH;uniform float uBal;
+uniform vec3 uHSL[8];uniform vec3 uTintS,uTintH,uTintM,uTintG;uniform float uRGB;uniform float uBal;
 uniform float uGrain,uCell,uRough;
 const vec3 W=vec3(.2126,.7152,.0722);
 float Y(vec3 c){return dot(c,W);}
@@ -52,6 +52,7 @@ void main(){
   float M=max(l.r,max(l.g,l.b));
   if(M>.7&&uCeil>1.){float k=(uCeil-.7)/.3,t=min(1.,(M-.7)/(uCeil-.7));l*=(.7+.3*k*t/(1.+(k-1.)*t))/M;}
   c=tone(clamp(toG(l),0.,1.));
+  if(uRGB>.5)c=vec3(texture(uLut,vec2((c.r*1023.+.5)/1024.,.5)).g,texture(uLut,vec2((c.g*1023.+.5)/1024.,.5)).b,texture(uLut,vec2((c.b*1023.+.5)/1024.,.5)).a);
   // HSL по восьми диапазонам с плавными переходами
   float C[9]=float[9](0.,30.,60.,120.,180.,240.,270.,300.,360.);
   M=max(c.r,max(c.g,c.b));float m=min(c.r,min(c.g,c.b)),cr=M-m;
@@ -69,7 +70,7 @@ void main(){
     c=fitGamut(c);}
   // Раздельное тонирование теней и светов без изменения яркости
   y=Y(c);float pv=.5-uBal*.35,wH=smoothstep(pv-.45,pv+.45,y);
-  c+=(uTintS*(1.-wH)*smoothstep(0.,.22,y)+uTintH*wH*(1.-.55*smoothstep(.85,1.,y)));
+  c+=(uTintS*(1.-wH)*smoothstep(0.,.22,y)+uTintH*wH*(1.-.55*smoothstep(.85,1.,y))+uTintM*4.*wH*(1.-wH)*smoothstep(0.,.22,y)+uTintG*smoothstep(0.,.22,y));
   c=fitGamut(c);
   float r=length((uv-.5)*1.41421);
   c*=exp2(uVig*smoothstep(.3,1.05,r));
@@ -80,7 +81,7 @@ void main(){
   c+=(float(hash(uvec2(g)+99u)&1023u)/1023.-.5)*.96/255.;
   o=vec4(clamp(c,0.,1.),1.);}`;
 let gl,prog,U={},src,guide,lut,fbo,fboTex,fboW=0,fboH=0,canvas,ok=false,onlost=()=>{},maxTex=4096;
-const U1=['uFlip','uOutH','uGain','uCeil','uHi','uSh','uClar','uTex','uSharp','uSat','uVib','uVig','uBal','uGrain','uCell','uRough'];
+const U1=['uFlip','uOutH','uGain','uCeil','uHi','uSh','uClar','uTex','uSharp','uSat','uVib','uVig','uBal','uGrain','uCell','uRough','uRGB'];
 function tex(unit){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);
   for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
   return t}
@@ -92,7 +93,7 @@ function setup(){
   gl.bindAttribLocation(prog,0,'a');gl.linkProgram(prog);
   if(!gl.getProgramParameter(prog,gl.LINK_STATUS)&&!gl.isContextLost())throw Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);U={};
-  for(const n of [...U1,'uSrc','uGuide','uLut','uPad','uSrcSize','uOff','uFull','uWB','uHSL','uTintS','uTintH'])U[n]=gl.getUniformLocation(prog,n);
+  for(const n of [...U1,'uSrc','uGuide','uLut','uPad','uSrcSize','uOff','uFull','uWB','uHSL','uTintS','uTintH','uTintM','uTintG'])U[n]=gl.getUniformLocation(prog,n);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
   src=tex(0);guide=tex(1);lut=tex(2);fboTex=tex(3);fbo=gl.createFramebuffer();fboW=fboH=0;
@@ -120,30 +121,37 @@ function compile(preset,amount=100,adj=ZERO){
   const wy=.2126*wb[0]+.7152*wb[1]+.0722*wb[2];wb=wb.map(x=>x/wy);
   const gain=2**clamp(v('Exposure2012')+adj.exposure,-5,5),hi=sum('Highlights2012',adj.high),sh=sum('Shadows2012',adj.shad);
   const con=sum('Contrast2012',adj.contrast)+.6*dz,wt=v('Whites2012')/100,bl=v('Blacks2012')/100-.4*dz;
-  const curve=s.ToneCurvePV2012?spline(s.ToneCurvePV2012):null,lut=new Float32Array(1024);
+  const curve=s.ToneCurvePV2012?spline(s.ToneCurvePV2012):null,rgb=['Red','Green','Blue'].map(n=>s['ToneCurvePV2012'+n]?spline(s['ToneCurvePV2012'+n]):null),lut=new Float32Array(4096);
+  // Параметрическая кривая и яркость из цветокоррекции: плавные горбики в своих диапазонах
+  const hump=[['ParametricShadows',.12,.1],['ParametricDarks',.32,.13],['ParametricLights',.62,.13],['ParametricHighlights',.86,.1]].map(([n,m,w])=>[v(n)/100*.11,m,w]).filter(q=>q[0]);
+  const gl=v('ColorGradeGlobalLum')/100,gs=v('ColorGradeShadowLum')/100,gm=v('ColorGradeMidtoneLum')/100,gh=v('ColorGradeHighlightLum')/100;
   for(let i=0,last=0;i<1024;i++){
     const x=i/1023;let y=x+con*1.15*x*(1-x)*(2*x-1);
     y=clamp(y+wt*.13*x**3+bl*.11*(1-x)**4,0,1);
-    if(curve)y+=k*(curve(y)-y);
-    last=lut[i]=Math.max(last,clamp(y,0,1))}
-  const hsl=new Float32Array(24);
-  HUES.forEach((n,i)=>{const h=v('HueAdjustment'+n)/100,S=v('SaturationAdjustment'+n)/100,l=v('LuminanceAdjustment'+n)/100;
+    for(const [a,m,w] of hump)y+=a*Math.exp(-(((x-m)/w)**2)/2)*Math.min(1,x*12,(1-x)*12);
+    if(curve)y+=k*(curve(clamp(y,0,1))-y);
+    y+=.12*(gl*4*x*(1-x)+gs*(1-x)**2*Math.min(1,x*6)+gm*4*x*(1-x)+gh*x*x);
+    last=lut[i*4]=Math.max(last,clamp(y,0,1));
+    rgb.forEach((c,j)=>{lut[i*4+1+j]=c?clamp(x+k*(c(x)-x),0,1):x})}
+  const bw=s.ConvertToGrayscale?1:0,hsl=new Float32Array(24);
+  HUES.forEach((n,i)=>{const h=v('HueAdjustment'+n)/100,S=v('SaturationAdjustment'+n)/100,l=v((bw?'GrayMixer':'LuminanceAdjustment')+n)/100;
     const next=((CENTER[(i+1)%8]-CENTER[i])+360)%360,prev=((CENTER[i]-CENTER[(i+7)%8])+360)%360;
-    hsl.set([h*Math.min(45,.9*(h>0?next:prev)),S,l],i*3)});
+    hsl.set(bw?[0,0,l]:[h*Math.min(45,.9*(h>0?next:prev)),S,l],i*3)});
   const tint=(H,S)=>{const q=S*.3,c=[0,4,2].map(o=>clamp(Math.abs((H/60+o)%6-3)-1,0,1)),y=.2126*c[0]+.7152*c[1]+.0722*c[2];return c.map(x=>(x-y)*q)};
   const g=clamp(v('GrainAmount')+adj.grain,0,100)/100;
-  return{wb,gain,hi:hi*1.1,sh:sh*1.25,ceil:Math.max(1,gain*Math.max(...wb)*2**Math.max(0,hi*.6)),lut,hsl,
+  return{rgb:rgb.some(Boolean)?1:0,tintM:tint(s.ColorGradeMidtoneHue||0,v('ColorGradeMidtoneSat')/100),tintG:tint(s.ColorGradeGlobalHue||0,v('ColorGradeGlobalSat')/100),
+    wb,gain,hi:hi*1.1,sh:sh*1.25,ceil:Math.max(1,gain*Math.max(...wb)*2**Math.max(0,hi*.6)),lut,hsl,
     clar:v('Clarity2012')/100+.5*dz,tex:v('Texture')/100*1.1,sharp:v('Sharpness')/100*1.2,
-    sat:sum('Saturation',adj.sat)+.25*dz,vib:v('Vibrance')/100,
+    sat:(1+sum('Saturation',adj.sat)+.25*dz)*(1-bw*k)-1,vib:v('Vibrance')/100,
     tintS:tint(s.SplitToningShadowHue||0,v('SplitToningShadowSaturation')/100),tintH:tint(s.SplitToningHighlightHue||0,v('SplitToningHighlightSaturation')/100),bal:(s.SplitToningBalance||0)/100,
     vig:(x=>x>0?x*.55:x)(sum('PostCropVignetteAmount',adj.vig)),grain:g*.17,size:s.GrainSize||25,rough:clamp((s.GrainFrequency??50)/100,0,1)*.7}}
 let lastLut=null;
 function params(p,full){
   gl.activeTexture(gl.TEXTURE2);
-  if(lastLut!==p.lut){gl.texImage2D(gl.TEXTURE_2D,0,gl.R16F,1024,1,0,gl.RED,gl.FLOAT,p.lut);lastLut=p.lut}
-  gl.uniform3fv(U.uWB,p.wb);gl.uniform3fv(U.uHSL,p.hsl);gl.uniform3fv(U.uTintS,p.tintS);gl.uniform3fv(U.uTintH,p.tintH);
+  if(lastLut!==p.lut){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,1024,1,0,gl.RGBA,gl.FLOAT,p.lut);lastLut=p.lut}
+  gl.uniform3fv(U.uWB,p.wb);gl.uniform3fv(U.uHSL,p.hsl);gl.uniform3fv(U.uTintS,p.tintS);gl.uniform3fv(U.uTintH,p.tintH);gl.uniform3fv(U.uTintM,p.tintM);gl.uniform3fv(U.uTintG,p.tintG);
   const L=Math.max(full[0],full[1]);
-  for(const [n,x] of [['uGain',p.gain],['uCeil',p.ceil],['uHi',p.hi],['uSh',p.sh],['uClar',p.clar],['uTex',p.tex],['uSharp',p.sharp],['uSat',p.sat],['uVib',p.vib],['uVig',p.vig*1.1],['uBal',p.bal],['uGrain',p.grain],['uCell',L/2600*p.size/25],['uRough',p.rough]])gl.uniform1f(U[n],x)}
+  for(const [n,x] of [['uGain',p.gain],['uCeil',p.ceil],['uHi',p.hi],['uSh',p.sh],['uClar',p.clar],['uTex',p.tex],['uSharp',p.sharp],['uSat',p.sat],['uVib',p.vib],['uVig',p.vig*1.1],['uBal',p.bal],['uGrain',p.grain],['uCell',L/2600*p.size/25],['uRough',p.rough],['uRGB',p.rgb]])gl.uniform1f(U[n],x)}
 // Карта окружения: управляемый фильтр по уменьшенной копии. Одна на весь снимок, поэтому между кусочками нет швов
 function setGuide(small){
   const w=small.width,h=small.height,d=small.getContext('2d').getImageData(0,0,w,h).data,n=w*h,I=new Float32Array(n),Q=new Float32Array(n);
